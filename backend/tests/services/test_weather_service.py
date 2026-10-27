@@ -4,9 +4,14 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.conftest import FakeWeather
-from trips.providers.base import ProviderError
+from trips.providers.base import ProviderError, RateLimited
 from trips.services import weather as weather_service
 from trips.services.weather import CACHE_SECONDS, weather_at
+from trips.services.weather_budget import (
+    WeatherAllowanceUsedUp,
+    WeatherBudget,
+    WeatherBudgetExceeded,
+)
 
 ETA = datetime(2026, 10, 20, 9, 40, tzinfo=UTC)
 LATER = datetime(2026, 10, 20, 13, 5, tzinfo=UTC)
@@ -98,3 +103,60 @@ def test_hours_already_fetched_without_data_are_not_fetched_again():
     weather_at([((35.45, -97.5), ETA)], provider=provider)
 
     assert len(provider.calls) == 1
+
+
+class RefusesFirst(FakeWeather):
+    """Refuses the first `refusals` calls with a rate limit, then answers normally."""
+
+    def __init__(self, refusals, period):
+        super().__init__()
+        self.refusals, self.period = refusals, period
+
+    def hourly(self, points, *, start, end):
+        if self.refusals:
+            self.refusals -= 1
+            self.calls.append({"points": list(points), "start": start, "end": end})
+            raise RateLimited("limit", self.period)
+        return super().hourly(points, start=start, end=end)
+
+
+@pytest.fixture
+def budget(monkeypatch):
+    """A real budget on a fake clock, so waits are recorded instead of slept."""
+    clock = {"now": 1_000_000.0, "slept": []}
+
+    def sleep(seconds):
+        clock["slept"].append(seconds)
+        clock["now"] += seconds
+
+    b = WeatherBudget(
+        per_minute=100, per_hour=1_000, per_day=2_000, clock=lambda: clock["now"], sleep=sleep
+    )
+    monkeypatch.setattr(weather_service, "get_budget", lambda: b)
+    return clock
+
+
+def test_when_the_service_says_the_minute_is_full_it_waits_a_minute_and_retries(budget):
+    provider = RefusesFirst(1, "minute")
+
+    [weather] = weather_at([((35.4672, -97.5164), ETA)], provider=provider)
+
+    assert weather is not None
+    assert len(provider.calls) == 2
+    assert len(budget["slept"]) == 1 and 60 < budget["slept"][0] <= 61
+
+
+def test_a_second_refusal_reports_the_service_as_busy(budget):
+    with pytest.raises(WeatherBudgetExceeded, match="busy"):
+        weather_at([((35.4672, -97.5164), ETA)], provider=RefusesFirst(2, "minute"))
+
+
+@pytest.mark.parametrize("period", ["hour", "day"])
+def test_an_hourly_or_daily_refusal_is_not_retried(budget, period):
+    provider = RefusesFirst(1, period)
+
+    with pytest.raises(WeatherAllowanceUsedUp):
+        weather_at([((35.4672, -97.5164), ETA)], provider=provider)
+
+    assert len(provider.calls) == 1
+    assert budget["slept"] == []

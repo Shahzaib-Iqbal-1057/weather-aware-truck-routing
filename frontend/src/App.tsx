@@ -6,6 +6,7 @@ import type { RouteId, TripPlanRequest } from './api/types'
 import { browserTimeZone } from './lib/zonedTime'
 import { MapErrorBoundary } from './components/MapErrorBoundary'
 import { MapMessage } from './components/MapMessage'
+import { PlanningMessage } from './components/PlanningMessage'
 import { HeatmapControl } from './features/heatmap/HeatmapControl'
 import { hasWeatherAt } from './features/heatmap/heatmapFeatures'
 import { truckPositionAt } from './features/heatmap/truckPosition'
@@ -165,7 +166,7 @@ export default function App() {
             </Suspense>
           </MapErrorBoundary>
           {planTrip.isPending ? (
-            <MapMessage busy>Finding truck routes and checking the weather…</MapMessage>
+            <PlanningMessage />
           ) : (
             general && <MapMessage title="Could not plan this trip">{general}</MapMessage>
           )}

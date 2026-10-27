@@ -20,6 +20,17 @@ class ProviderError(Exception):
 MALFORMED_RESPONSE_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError)
 
 
+class RateLimited(ProviderError):
+    """The service refused because a rate limit was reached.
+
+    `period` is the limit that was hit ("minute", "hour" or "day"), or None if it didn't say.
+    """
+
+    def __init__(self, message: str, period: str | None = None):
+        super().__init__(message)
+        self.period = period
+
+
 class NoRouteError(ProviderError):
     """The router found no drivable route (e.g. across an ocean, or every option was avoided)."""
 

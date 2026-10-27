@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from trips.providers.base import ProviderError
+from trips.providers.base import ProviderError, RateLimited
 from trips.providers.open_meteo import FREE_URL, PAID_URL, OpenMeteoWeather, parse_hourly
 
 START = datetime(2026, 10, 20, 10, tzinfo=UTC)
@@ -154,3 +154,22 @@ def test_garbled_responses_raise_provider_error(response):
     session = fake_session(response)
     with pytest.raises(ProviderError, match="unexpected response"):
         OpenMeteoWeather(session=session).hourly([(35.45, -97.5)], start=START, end=END)
+
+
+@pytest.mark.parametrize(
+    ("reason", "period"),
+    [
+        ("Minutely API request limit exceeded. Please try again in one minute.", "minute"),
+        ("Hourly API request limit exceeded. Please try again in the next hour.", "hour"),
+        ("Daily API request limit exceeded. Please try again tomorrow.", "day"),
+        ("Too many requests", None),
+    ],
+)
+def test_a_rate_limit_says_which_limit_was_hit(reason, period):
+    response = Mock(status_code=429)
+    response.json.return_value = {"error": True, "reason": reason}
+    with pytest.raises(RateLimited) as raised:
+        OpenMeteoWeather(session=fake_session(response)).hourly(
+            [(35.45, -97.5)], start=START, end=END
+        )
+    assert raised.value.period == period

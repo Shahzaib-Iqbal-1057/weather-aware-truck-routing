@@ -10,9 +10,14 @@ from django.core.cache import cache
 
 from trips.domain.geo import LatLon
 from trips.domain.weather import HourlyWeather, forecast_hour, grid_point
-from trips.providers.base import WeatherProvider
+from trips.providers.base import RateLimited, WeatherProvider
 from trips.providers.open_meteo import OpenMeteoWeather
-from trips.services.weather_budget import get_budget
+from trips.services.weather_budget import (
+    WeatherAllowanceUsedUp,
+    WeatherBudget,
+    WeatherBudgetExceeded,
+    get_budget,
+)
 
 # Forecasts update roughly hourly. Nothing older than this is ever served.
 CACHE_SECONDS = 30 * 60
@@ -114,9 +119,34 @@ def _fetch_within_budget(
     fetched: dict[LatLon, list] = {}
     for i in range(0, len(points), budget.batch_limit):
         chunk = points[i : i + budget.batch_limit]
-        budget.acquire(len(chunk))
-        fetched.update(provider.hourly(chunk, start=start, end=end))
+        fetched.update(_fetch_chunk(chunk, start, end, provider, budget))
     return fetched
+
+
+def _fetch_chunk(
+    points: list[LatLon],
+    start: datetime,
+    end: datetime,
+    provider: WeatherProvider,
+    budget: WeatherBudget,
+) -> dict[LatLon, list]:
+    """One request within the budget. If the service still says the minute is full (its count can
+    differ from ours), the minute is counted as full and the request is tried once more."""
+    for attempt in (1, 2):
+        budget.acquire(len(points))
+        try:
+            return provider.hourly(points, start=start, end=end)
+        except RateLimited as exc:
+            if exc.period in ("hour", "day"):
+                raise WeatherAllowanceUsedUp(
+                    f"The weather service's {exc.period} limit is reached."
+                ) from exc
+            if attempt == 2:
+                raise WeatherBudgetExceeded(
+                    "The weather service is busy; try again shortly."
+                ) from exc
+            budget.fill_minute()
+    raise AssertionError("unreachable")
 
 
 def _now() -> float:

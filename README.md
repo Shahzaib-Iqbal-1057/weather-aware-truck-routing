@@ -434,7 +434,11 @@ sits in a colored area, that is when the truck drives through it. The map also s
 requests go through one budget on the server: a request that would exceed the current minute waits
 for the next one, and one that would exceed the hour or day is refused, so the app shows "weather
 unavailable" rather than failing. A request waiting for the next minute doesn't hold up the
-others. The weather map tells "busy, retrying shortly" apart from "allowance used up for now", and
+others. The limits are counted over the last 60 seconds, hour and day rather than calendar minutes:
+Open-Meteo refused a request that a calendar-minute count allowed (550 locations at :35, more at
+:00), so I switched to sliding windows. If Open-Meteo still says the minute is full, the app waits a
+minute and tries once more. In practice, a coast-to-coast trip (three routes, ~800 checkpoints)
+needs two batches and takes about 80 seconds; the app says so while it waits. The weather map tells "busy, retrying shortly" apart from "allowance used up for now", and
 only retries the first. When less than four maps' worth of the day's allowance is left, the weather
 map uses a coarser grid. The counter lives in the server process's memory, so the app is deployed as
 a single process. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).

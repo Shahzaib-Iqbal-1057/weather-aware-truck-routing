@@ -33,13 +33,47 @@ def test_requests_within_the_minute_go_straight_through():
     assert clock.slept == []
 
 
-def test_a_request_that_overflows_the_minute_waits_for_the_next_one():
+def test_a_request_that_overflows_the_minute_waits_until_60_seconds_have_passed():
     clock = Clock()
     b = budget(clock)
     b.acquire(80)
     b.acquire(30)
     assert len(clock.slept) == 1
-    assert 40 < clock.slept[0] <= 41  # waits out the rest of the minute
+    assert 60 < clock.slept[0] <= 61  # until the first 80 leave the last 60 seconds
+
+
+def test_a_new_calendar_minute_does_not_reset_the_count():
+    # What happened in production: 80 at :55, then 30 at :05 of the next minute. Those are two
+    # calendar minutes but the same 60 seconds, and the weather service refused the second.
+    clock = Clock(start=1_000_035.0)  # :55 of a minute
+    b = budget(clock)
+    b.acquire(80)
+    clock.now += 10  # :05 of the next minute
+    b.acquire(30)
+    assert len(clock.slept) == 1
+    assert 50 < clock.slept[0] <= 51  # until 60 s after the first request
+
+
+def test_waits_only_until_enough_of_the_minute_has_freed_up():
+    clock = Clock()
+    b = budget(clock)
+    b.acquire(50)
+    clock.now += 30
+    b.acquire(50)
+    clock.now += 10
+    b.acquire(30)  # the first 50 leave the window 20 s from now; that is enough
+    assert len(clock.slept) == 1
+    assert 20 < clock.slept[0] <= 21
+
+
+def test_a_full_minute_reported_by_the_service_makes_the_next_request_wait():
+    clock = Clock()
+    b = budget(clock)
+    b.acquire(10)
+    b.fill_minute()
+    b.acquire(10)
+    assert len(clock.slept) == 1
+    assert 60 < clock.slept[0] <= 61
 
 
 def test_the_hourly_and_daily_allowances_are_refused_not_waited_for():

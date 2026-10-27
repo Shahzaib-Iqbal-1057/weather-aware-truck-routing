@@ -11,7 +11,7 @@ import requests
 
 from trips.domain.geo import LatLon
 from trips.domain.weather import HourlyWeather
-from trips.providers.base import MALFORMED_RESPONSE_ERRORS, ProviderError
+from trips.providers.base import MALFORMED_RESPONSE_ERRORS, ProviderError, RateLimited
 
 FREE_URL = "https://api.open-meteo.com/v1/forecast"
 PAID_URL = "https://customer-api.open-meteo.com/v1/forecast"
@@ -82,7 +82,8 @@ class OpenMeteoWeather:
         except requests.RequestException as exc:
             raise ProviderError(f"Open-Meteo request failed: {type(exc).__name__}") from None
         if response.status_code == 429:
-            raise ProviderError("Open-Meteo rate limit reached.")
+            period = _limit_period(response)
+            raise RateLimited(f"Open-Meteo {period or 'rate'} limit reached.", period)
         if response.status_code != 200:
             raise ProviderError(f"Open-Meteo failed with HTTP {response.status_code}.")
 
@@ -95,6 +96,20 @@ class OpenMeteoWeather:
         if len(results) != len(points):
             raise ProviderError("Open-Meteo returned a different number of locations.")
         return results
+
+
+# Open-Meteo's 429 body names the limit, e.g. "Minutely API request limit exceeded. Please try
+# again in one minute."
+_LIMIT_WORDS = {"minute": "minute", "hour": "hour", "daily": "day", "day": "day"}
+
+
+def _limit_period(response: requests.Response) -> str | None:
+    """Which limit a 429 was for ("minute", "hour" or "day"), or None if the reply doesn't say."""
+    try:
+        reason = str(response.json().get("reason", "")).lower()
+    except MALFORMED_RESPONSE_ERRORS:
+        return None
+    return next((period for word, period in _LIMIT_WORDS.items() if word in reason), None)
 
 
 def _hour_param(moment: datetime) -> str:
