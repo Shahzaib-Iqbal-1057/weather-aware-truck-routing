@@ -1,5 +1,7 @@
 # Weather-Aware Truck Routing
 
+[![CI](https://github.com/Shahzaib-Iqbal-1057/weather-aware-truck-routing/actions/workflows/ci.yml/badge.svg)](https://github.com/Shahzaib-Iqbal-1057/weather-aware-truck-routing/actions/workflows/ci.yml)
+
 A React + Django app that helps a truck driver pick the safest route. For a trip between two US
 places, it finds up to three truck-legal routes and checks the forecast every 10 miles **for the
 hour the truck will actually be there**, including required driver breaks. It rates each stretch
@@ -99,6 +101,7 @@ frontend/               Vite + React + TypeScript
     lib/                shared helpers (time zones, formatting, risk colours)
 
 Dockerfile              one image: builds the React app, runs Django under gunicorn
+.github/workflows/      CI: lint, formatting, types, tests and build on every push
 fly.toml                Fly.io deployment
 ```
 
@@ -136,6 +139,10 @@ App runs at http://localhost:5173. In dev, Vite forwards `/api` to Django, so no
 | Format | `.venv/bin/ruff format .` | `npm run format` |
 | Types | — | `npm run typecheck` |
 | Tests | `.venv/bin/pytest` | `npm test` |
+
+GitHub Actions runs all of these (formatting in check mode) plus the production build on every push
+and pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The tests use fake routing
+and weather providers, so CI needs no API keys.
 
 ## Deployment
 
