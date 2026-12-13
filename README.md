@@ -14,11 +14,12 @@ it.
 - **Live app:** https://weather-aware-truck-routing.fly.dev
 - **Video walkthrough:** https://www.loom.com/share/13ae94171ddd4bf4863091338344cb14
 
-![The app planning a trip from Las Vegas to Flagstaff, with two routes, a recommendation and the weather map](docs/screenshot.png)
+![The app planning a trip from Columbus to Buffalo: three routes, a recommendation, the departure-time strip and the weather map](docs/screenshot.png)
 
-*Las Vegas → Flagstaff, leaving at 6 PM with 42,000 lb of cargo. The fastest route (A) runs into
-Severe weather near Flagstaff, so the app recommends Route B and says why. The weather map shows
-the storm at 10 PM and where the truck would be at that hour.*
+*Columbus → Buffalo, leaving at 11 AM with 38,000 lb of cargo, on a real forecast. The fastest route
+(A) runs into High-risk rain near Buffalo, so the app recommends Route B and says why in
+plain words. The weather map shows the rain at 3 PM and where the truck would be on Route B at
+that hour; "When to leave" confirms the planned departure is clear.*
 
 ## Highlights
 
