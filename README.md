@@ -7,8 +7,9 @@ the truck will be, at the hour it gets there**, which can be a day later and aft
 10-hour rest. This app plans up to three truck-legal routes between two US places, checks the
 forecast every 10 miles for the hour the truck reaches each point, rates every stretch from Low to
 No Travel (stricter for heavy loads in strong wind), and recommends the safest route with a
-one-line reason. A 0–48 hour weather map shows how storms move across the corridor while the
-truck drives through it.
+one-line reason. If the planned departure runs into bad weather, it suggests a safer time to leave.
+A 0–48 hour weather map shows how storms move across the corridor while the truck drives through
+it.
 
 - **Live app:** https://weather-aware-truck-routing.fly.dev
 - **Video walkthrough:** https://www.loom.com/share/13ae94171ddd4bf4863091338344cb14
@@ -27,6 +28,9 @@ the storm at 10 PM and where the truck would be at that hour.*
   shared road; Abraham et al., 2010), so the routes compared actually see different weather.
 - **A recommendation rule sized from data:** an 8-hour sweep of real departures cut the number of
   times the pick flip-flopped from 7 to 3.
+- **"Best time to leave":** when the planned departure runs into High or worse weather, the app
+  checks every hour up to a day either side and suggests the closest safer one, at no extra
+  weather-API cost.
 - **A smooth 0–48 h weather map:** every hour arrives in one small response, and moving the slider
   only repaints the map.
 - **A free weather API used at scale without breaking its limits:** a sliding-window rate budget,
@@ -34,7 +38,7 @@ the storm at 10 PM and where the truck would be at that hour.*
   coast-to-coast trips ([the story](#staying-inside-a-free-weather-api)).
 - **Accessible and mobile-friendly:** colour never stands alone, everything works by keyboard,
   there's a table view of every checkpoint, and Lighthouse scores 100 for accessibility.
-- **370 automated tests** (272 backend, 98 frontend) running in CI, and **deployed** on Fly.io as
+- **392 automated tests** (287 backend, 105 frontend) running in CI, and **deployed** on Fly.io as
   one Docker service.
 
 ## How it works
@@ -51,6 +55,8 @@ the storm at 10 PM and where the truck would be at that hour.*
    and snow, with stricter wind rules for heavier cargo.
 5. **Recommendation.** Routes with any No Travel stretch are ruled out. Then: fewest Severe miles,
    fewest High miles, lowest average risk, and finally the fastest.
+6. **When to leave.** The same routes are checked for departures up to 24 hours either side; if
+   the planned one has High or worse weather and another is safer, the app suggests it.
 
 ```mermaid
 flowchart LR
@@ -259,6 +265,34 @@ checkpoint spacing rather than being tuned by hand. Travel time stays balanced a
 ways: routes more than 25% slower than the fastest are never candidates, and when the weather is
 practically the same, the fastest route wins.
 
+### Best time to leave
+
+A route's checkpoints and driver stops are all timed from the departure, so leaving Δ hours later
+moves every ETA, and every forecast hour, by exactly Δ. Each departure option is therefore the same
+routes judged against different forecast hours, with the usual risk and recommendation rules.
+
+- **Which departures:** every hour up to 24 hours either side of the planned departure, never
+  before now (a "leave now" trip only looks later).
+- **No extra weather cost:** Open-Meteo counts locations, not hours, so the plan's one forecast
+  lookup simply covers a wider time window at the same locations. Judging 49 departures for a
+  coast-to-coast trip adds well under a second.
+- **When it suggests:** only when the route the plan would take has High, Severe or No Travel
+  miles, and some departure is safer (No Travel miles first, then Severe, then High).
+- **Which one:** among the departures that reach the best result, the one closest to the planned
+  time. Travel time can't break this tie: with the same routes, the same driving and rest stops
+  that depend only on hours driven, every option takes exactly as long. At equal distance the
+  earlier departure wins, because it arrives sooner.
+- **The strip:** one block per departure hour, coloured by the worst weather on the route that
+  departure would take, with the planned hour marked in the middle (▲) and the suggestion in blue
+  (◆). Each block names its time and level for screen readers and on hover.
+- **"Use this departure"** re-plans the trip for real at the suggested time. That matters: the
+  suggestion is estimated on the routes planned for the original time, and a different departure
+  can get slightly different routes from the router (different traffic), so the re-plan confirms
+  it. The form is updated too, so "Change trip" shows the time actually planned.
+
+Example from the live forecast: Seattle → Spokane leaving at 6 PM had 10 High miles of snow on
+Snoqualmie Pass; the app suggested leaving at 5 PM, and the re-plan confirmed 0 High miles.
+
 ### The map
 
 - **Routes:** the selected route is blue and the alternatives gray, each labelled with its
@@ -459,7 +493,7 @@ image locally, run `docker build -t truck-routing .` and start it with `DJANGO_S
 |---|---|---|
 | GET | `/api/health/` | Liveness check |
 | GET | `/api/geocode/?q=` | US place autocomplete (cities, addresses, businesses) via TomTom Search. Cached for 24 h and rate limited. |
-| POST | `/api/trips/plan/` | Validates the trip and returns up to 3 truck routes, each with checkpoints, ETAs, required driver stops, the forecast and risk level at every checkpoint, risk totals, the Moderate-or-worse stretches for the map, and the recommended route with its reason. Routes cached 1 h, weather 30 min, rate limited. |
+| POST | `/api/trips/plan/` | Validates the trip and returns up to 3 truck routes, each with checkpoints, ETAs, required driver stops, the forecast and risk level at every checkpoint, risk totals, the Moderate-or-worse stretches for the map, and the recommended route with its reason; plus the departure options around the planned time and a safer departure when there is one. Routes cached 1 h, weather 30 min, rate limited. |
 | POST | `/api/trips/heatmap/` | The weather map for a planned trip (same body as the plan): the risk level in every corridor cell for every hour from departure to 48 hours later. Requested separately, so the routes never wait for it. |
 
 Rate limits identify a client by the address its connection comes from, not by a header it can set
@@ -501,5 +535,6 @@ itself. Behind a host's load balancer, `DJANGO_NUM_PROXIES` says how many proxie
   meets a different hour's traffic than the router assumed. The effect is small next to the rest
   itself.
 - ETAs don't slow down for bad weather yet.
-- Next on my list: suggesting the **best time to leave** when every route is risky (trying
-  departures over the next 24 hours), and slowing ETAs in heavy rain, snow and wind.
+- The "best time to leave" suggestion reuses the routes planned for the original departure and
+  ignores how traffic differs at other hours; "Use this departure" re-plans to confirm it.
+- Next on my list: slowing ETAs in heavy rain, snow and wind.

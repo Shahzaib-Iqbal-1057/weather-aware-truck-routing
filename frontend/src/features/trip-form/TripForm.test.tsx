@@ -36,6 +36,43 @@ describe('TripForm', () => {
     expect(Date.parse(departure.value) - Date.parse(first)).toBe(15 * 60_000) // :15 → :30
   })
 
+  it('starts from given values and keeps their departure time', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-12-10T15:05:00Z'))
+    const place = (label: string) => ({
+      label,
+      lat: 30,
+      lon: -90,
+      kind: 'city' as const,
+      timezone: 'America/Chicago',
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TripForm
+          onSubmit={() => {}}
+          isSubmitting={false}
+          serverErrors={{}}
+          generalError={null}
+          initialValues={{
+            origin: place('Las Vegas, NV'),
+            destination: place('Flagstaff, AZ'),
+            departureLocal: '2026-12-10T17:00',
+            departureTimeZone: 'America/Chicago',
+            cargoWeightLb: '42000',
+          }}
+        />
+      </QueryClientProvider>,
+    )
+    const departure = screen.getByLabelText(/^Departure/) as HTMLInputElement
+
+    act(() => {
+      vi.advanceTimersByTime(20 * 60_000)
+    })
+
+    expect(departure.value).toBe('2026-12-10T17:00')
+    expect(screen.getByLabelText('Cargo weight (lb)')).toHaveValue(42000)
+  })
+
   it('stops following the clock once the user picks a departure', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-10-20T15:05:00Z'))

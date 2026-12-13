@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,6 +8,7 @@ from tests.conftest import FakeWeather
 from tests.factories import make_route, path
 from trips.domain.trip_request import TripRequest
 from trips.domain.types import Place
+from trips.domain.weather import forecast_hour, grid_point
 from trips.providers.base import NoRouteError, ProviderError
 from trips.services.plan_trip import plan_trip
 
@@ -244,3 +246,58 @@ def test_stormy_weather_on_every_route_means_no_recommendation():
 
     assert plan.recommendation.route_index is None
     assert len(plan.routes) == 3  # still shown
+
+
+class StormUntil(FakeWeather):
+    """Rain heavy enough to be Severe (0.6 in/hr) for every hour before `clears`, calm after."""
+
+    def __init__(self, clears):
+        super().__init__()
+        self.clears = clears
+
+    def record(self, hour):
+        calm = super().record(hour)
+        return calm if hour > self.clears else replace(calm, rain_in_per_hr=0.6)
+
+
+def whole_hour(moment: datetime) -> datetime:
+    return moment.replace(minute=0, second=0, microsecond=0)
+
+
+def test_suggests_the_closest_departure_after_which_the_storm_has_cleared():
+    departure = whole_hour(timezone.now()) + timedelta(hours=3)
+    # A 4-hour drive leaving at the planned time is in the storm until it clears, 2 h in.
+    weather = StormUntil(clears=departure + timedelta(hours=2))
+
+    plan = plan_trip(make_trip(departure), router=FakeRouter([DIRECT], [], []), weather=weather)
+
+    assert plan.routes[0].totals.severe_mi > 0
+    suggestion = plan.departure_suggestion
+    # Leaving exactly when it clears still reads that hour's record, which describes the stormy
+    # hour before it; one hour later every checkpoint is in calm weather.
+    assert suggestion.option.offset_h == 3
+    assert suggestion.option.safety == (0, 0, 0)
+    assert len(weather.calls) == 1  # every departure option came from one lookup
+
+
+def test_the_sweep_never_looks_before_now():
+    departure = timezone.now() + timedelta(minutes=5)
+
+    plan = plan_trip(make_trip(departure), router=FakeRouter([DIRECT], [], []))
+
+    assert plan.departure_options[0].offset_h == 0
+    assert plan.departure_options[-1].offset_h == 24
+    assert plan.departure_suggestion is None  # calm weather: nothing to improve
+
+
+def test_one_lookup_covers_a_day_either_side_at_the_same_locations():
+    departure = whole_hour(timezone.now()) + timedelta(hours=30)
+    weather = FakeWeather()
+
+    plan = plan_trip(make_trip(departure), router=FakeRouter([DIRECT], [], []), weather=weather)
+
+    checkpoints = plan.routes[0].timeline.checkpoints
+    [call] = weather.calls
+    assert sorted(call["points"]) == sorted({grid_point(c.position) for c in checkpoints})
+    assert call["start"] == forecast_hour(checkpoints[0].eta) - timedelta(hours=24)
+    assert call["end"] == forecast_hour(checkpoints[-1].eta) + timedelta(hours=24)

@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from trips.domain.candidates import label_points
+from trips.domain.departure import DepartureOption, DepartureSuggestion
 from trips.domain.geo import METERS_PER_MILE, LatLon, simplify
 from trips.domain.risk import CheckpointRisk, RiskLevel
 from trips.domain.risk_stretches import risk_stretches
@@ -127,6 +128,45 @@ def serialize_plan(plan: TripPlan, warnings: list[str]) -> dict:
         "weather_available": plan.weather_available,
         "notes": plan.notes,
         "warnings": warnings,
+        # Best time to leave: the same routes judged for other departure times.
+        "departure_options": [_serialize_option(option) for option in plan.departure_options],
+        "departure_suggestion": _serialize_suggestion(plan.departure_suggestion),
+    }
+
+
+def _route_id(index: int | None) -> str | None:
+    return chr(ord("A") + index) if index is not None else None
+
+
+def _serialize_option(option: DepartureOption) -> dict:
+    level = option.worst_level
+    return {
+        "offset_h": option.offset_h,
+        "departure_utc": _utc(option.departure),
+        "route_id": _route_id(option.route_index),
+        # Worst level on the route this departure would take; "unknown" without a forecast.
+        "level": level.key if level is not None else "unknown",
+    }
+
+
+def _serialize_suggestion(suggestion: DepartureSuggestion | None) -> dict | None:
+    if suggestion is None:
+        return None
+
+    def outcome(option: DepartureOption) -> dict:
+        no_travel, severe, high = option.safety
+        return {
+            "route_id": _route_id(option.route_index),
+            "no_travel_mi": round(no_travel),
+            "severe_mi": round(severe),
+            "high_mi": round(high),
+        }
+
+    return {
+        "offset_h": suggestion.option.offset_h,
+        "departure_utc": _utc(suggestion.option.departure),
+        "suggested": outcome(suggestion.option),
+        "planned": outcome(suggestion.planned),
     }
 
 

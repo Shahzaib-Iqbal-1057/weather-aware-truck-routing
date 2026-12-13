@@ -10,6 +10,12 @@ from django.core.cache import caches
 from django.utils import timezone
 
 from trips.domain.candidates import MAX_ROUTES, detour_boxes, select_routes, shortfall_reason
+from trips.domain.departure import (
+    DepartureOption,
+    DepartureSuggestion,
+    candidate_offsets,
+    suggest_departure,
+)
 from trips.domain.recommendation import Recommendation, recommend
 from trips.domain.risk import CheckpointRisk, classify, rounded_for_rules
 from trips.domain.route_totals import RouteTotals, route_totals
@@ -20,7 +26,7 @@ from trips.domain.vehicle import standard_semi
 from trips.domain.weather import HourlyWeather
 from trips.providers.base import NoRouteError, ProviderError, RoutingProvider, WeatherProvider
 from trips.providers.tomtom_routing import TomTomRouter
-from trips.services.weather import weather_at
+from trips.services.weather import weather_at_offsets
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +64,9 @@ class TripPlan:
     recommendation: Recommendation
     weather_available: bool = True
     notes: list[str] = field(default_factory=list)
+    # The same routes judged for other departure times (best time to leave). Empty without weather.
+    departure_options: list[DepartureOption] = field(default_factory=list)
+    departure_suggestion: DepartureSuggestion | None = None
 
 
 def get_router() -> RoutingProvider:
@@ -83,39 +92,52 @@ def plan_trip(
         noun = "route" if len(routes) == 1 else "routes"
         notes.append(f"Only {len(routes)} distinct truck {noun} for this trip: {shortfall}.")
 
+    # Stage 3, for the planned departure and for every other departure time worth checking.
+    # One lookup covers them all (same locations, more hours).
     checkpoint_times = [(c.position, c.eta) for timeline in timelines for c in timeline.checkpoints]
+    offsets = candidate_offsets(trip.departure_utc, timezone.now())
     try:
-        forecasts = weather_at(checkpoint_times, provider=weather)
+        forecasts_by_offset = weather_at_offsets(checkpoint_times, offsets, provider=weather)
         weather_available = True
     except ProviderError:
         logger.exception("Weather lookup failed")
-        forecasts = [None] * len(checkpoint_times)
+        forecasts_by_offset = {0: [None] * len(checkpoint_times)}
         weather_available = False
         notes.append(WEATHER_UNAVAILABLE_NOTE)
 
-    # Stage 4: round once, then classify those same values.
-    forecasts = [rounded_for_rules(w) if w is not None else None for w in forecasts]
-    risks = [classify(w, trip.cargo_weight_lb) if w is not None else None for w in forecasts]
-
-    planned, start = [], 0
-    for index, (route, timeline) in enumerate(zip(routes, timelines, strict=True)):
-        end = start + len(timeline.checkpoints)
-        route_risks = risks[start:end]
-        planned.append(
-            PlannedRoute(
-                id=chr(ord("A") + index),
-                route=route,
-                timeline=timeline,
-                weather=forecasts[start:end],
-                risk=route_risks,
-                totals=route_totals(route.length_m, timeline, route_risks),  # Stage 5
-            )
+    judged = {
+        offset: _judge(forecasts, routes, timelines, trip)
+        for offset, forecasts in forecasts_by_offset.items()
+    }
+    forecasts, risks, totals, recommendation = judged[0]
+    ids = _route_ids(routes)
+    planned = [
+        PlannedRoute(
+            id=ids[index],
+            route=route,
+            timeline=timeline,
+            weather=forecasts[index],
+            risk=risks[index],
+            totals=totals[index],
         )
-        start = end
+        for index, (route, timeline) in enumerate(zip(routes, timelines, strict=True))
+    ]
 
-    # Stage 6
-    recommendation = recommend(
-        [p.totals for p in planned], [p.id for p in planned], trip.spacing_mi
+    options = (
+        [
+            DepartureOption(
+                offset_h=offset,
+                departure=trip.departure_utc + timedelta(hours=offset),
+                recommendation=option_recommendation,
+                totals=option_totals,
+                risks=option_risks,
+            )
+            for offset, (_, option_risks, option_totals, option_recommendation) in sorted(
+                judged.items()
+            )
+        ]
+        if weather_available
+        else []
     )
     return TripPlan(
         trip=trip,
@@ -123,7 +145,43 @@ def plan_trip(
         recommendation=recommendation,
         weather_available=weather_available,
         notes=notes,
+        departure_options=options,
+        departure_suggestion=suggest_departure(options),
     )
+
+
+def _judge(
+    forecasts: list[HourlyWeather | None],
+    routes: list[Route],
+    timelines: list[RouteTimeline],
+    trip: TripRequest,
+) -> tuple[
+    list[list[HourlyWeather | None]],
+    list[list[CheckpointRisk | None]],
+    list[RouteTotals],
+    Recommendation,
+]:
+    """Stages 4–6 for one set of forecasts (all routes' checkpoints, in order): rounded values,
+    risk per checkpoint, totals per route, and the recommendation. Returned per route."""
+    # Stage 4: round once, then classify those same values.
+    rounded = [rounded_for_rules(w) if w is not None else None for w in forecasts]
+    risks = [classify(w, trip.cargo_weight_lb) if w is not None else None for w in rounded]
+
+    weather_by_route, risks_by_route, totals, start = [], [], [], 0
+    for route, timeline in zip(routes, timelines, strict=True):
+        end = start + len(timeline.checkpoints)
+        weather_by_route.append(rounded[start:end])
+        risks_by_route.append(risks[start:end])
+        totals.append(route_totals(route.length_m, timeline, risks[start:end]))  # Stage 5
+        start = end
+
+    # Stage 6
+    recommendation = recommend(totals, _route_ids(routes), trip.spacing_mi)
+    return weather_by_route, risks_by_route, totals, recommendation
+
+
+def _route_ids(routes: list[Route]) -> list[str]:
+    return [chr(ord("A") + index) for index in range(len(routes))]
 
 
 def trip_routes(trip: TripRequest, *, router: RoutingProvider | None = None) -> list[Route]:

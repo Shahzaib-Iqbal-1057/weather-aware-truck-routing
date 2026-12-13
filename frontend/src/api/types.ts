@@ -132,6 +132,35 @@ export interface TripPlanResponse {
   weather_available: boolean
   notes: string[]
   warnings: string[]
+  /** The same routes judged for other departure times, hourly, earliest first. Empty without weather. */
+  departure_options: DepartureOption[]
+  /** A safer departure, when the planned one has High or worse weather and a safer one exists. */
+  departure_suggestion: DepartureSuggestion | null
+}
+
+/** One departure time: the route it would take and that route's worst weather. */
+export interface DepartureOption {
+  /** Hours from the planned departure (negative = earlier). */
+  offset_h: number
+  departure_utc: string
+  /** null when there's no forecast for this departure. */
+  route_id: RouteId | null
+  level: RiskLevelKey
+}
+
+/** Weather on the route a departure would take: miles at each serious level. */
+export interface DepartureOutcome {
+  route_id: RouteId | null
+  no_travel_mi: number
+  severe_mi: number
+  high_mi: number
+}
+
+export interface DepartureSuggestion {
+  offset_h: number
+  departure_utc: string
+  suggested: DepartureOutcome
+  planned: DepartureOutcome
 }
 
 /** DRF validation error body: field name → messages (nested objects for nested serializers). */

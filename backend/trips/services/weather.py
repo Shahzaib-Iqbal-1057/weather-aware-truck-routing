@@ -3,7 +3,7 @@
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -54,12 +54,28 @@ def weather_at(
     Positions are snapped to the weather grid, so nearby checkpoints (e.g. on road shared by two
     routes) share one lookup. Raises ProviderError if the weather service fails.
     """
-    wanted = [(grid_point(position), forecast_hour(eta)) for position, eta in checkpoint_times]
+    return weather_at_offsets(checkpoint_times, [0], provider=provider)[0]
+
+
+def weather_at_offsets(
+    checkpoint_times: list[tuple[LatLon, datetime]],
+    offsets_h: list[int],
+    *,
+    provider: WeatherProvider | None = None,
+) -> dict[int, list[HourlyWeather | None]]:
+    """Like weather_at, for the same checkpoints reached `offset` hours later (or earlier), for
+    each offset. One lookup covers them all: the service counts locations, not hours, so the
+    extra departure times cost no more of its allowance.
+    """
+    base = [(grid_point(position), forecast_hour(eta)) for position, eta in checkpoint_times]
     hours_by_point: dict[LatLon, set[datetime]] = defaultdict(set)
-    for point, hour in wanted:
-        hours_by_point[point].add(hour)
+    for point, hour in base:
+        hours_by_point[point].update(hour + timedelta(hours=offset) for offset in offsets_h)
     records = hourly_records(hours_by_point, cache_name=CHECKPOINT_CACHE, provider=provider)
-    return [records[point].get(hour) for point, hour in wanted]
+    return {
+        offset: [records[point].get(hour + timedelta(hours=offset)) for point, hour in base]
+        for offset in offsets_h
+    }
 
 
 def hourly_records(

@@ -3,7 +3,7 @@ import { ApiError } from './api/client'
 import { useHeatmap, weatherAllowanceUsedUp } from './api/heatmap'
 import { usePlanTrip } from './api/trips'
 import type { RouteId, TripPlanRequest } from './api/types'
-import { browserTimeZone } from './lib/zonedTime'
+import { browserTimeZone, wallClockInZone } from './lib/zonedTime'
 import { MapErrorBoundary } from './components/MapErrorBoundary'
 import { MapMessage } from './components/MapMessage'
 import { PlanningMessage } from './components/PlanningMessage'
@@ -11,10 +11,12 @@ import { HeatmapControl } from './features/heatmap/HeatmapControl'
 import { hasWeatherAt } from './features/heatmap/heatmapFeatures'
 import { truckPositionAt } from './features/heatmap/truckPosition'
 import { CheckpointTable } from './features/route-summary/CheckpointTable'
+import { DepartureAdvice } from './features/route-summary/DepartureAdvice'
 import { RouteList } from './features/route-summary/RouteList'
 import { toFormErrors } from './features/trip-form/serverErrors'
 import { TripForm } from './features/trip-form/TripForm'
 import { TripSummary } from './features/trip-form/TripSummary'
+import type { TripFormValues } from './features/trip-form/validation'
 import './App.css'
 
 // MapLibre is most of the bundle, so load it separately and let the form appear first.
@@ -28,6 +30,7 @@ const Sidebar = {
   TripSummary: memo(TripSummary),
   TripForm: memo(TripForm),
   RouteList: memo(RouteList),
+  DepartureAdvice: memo(DepartureAdvice),
   CheckpointTable: memo(CheckpointTable),
 }
 
@@ -76,6 +79,30 @@ export default function App() {
 
   const plan = planTrip.data
   const routes = plan?.routes ?? []
+
+  // A suggested departure re-plans the same trip. The form restarts from that trip (new key), so
+  // "Change trip" shows the time actually planned.
+  const [formSeed, setFormSeed] = useState<{ key: number; values?: TripFormValues }>({ key: 0 })
+  const { variables } = planTrip
+  const planWithDeparture = useCallback(
+    (departureUtc: string) => {
+      if (!plan || !variables) return
+      const { trip } = plan
+      const departureLocal = wallClockInZone(new Date(departureUtc), trip.departure_timezone)
+      setFormSeed((seed) => ({
+        key: seed.key + 1,
+        values: {
+          origin: trip.origin,
+          destination: trip.destination,
+          departureLocal,
+          departureTimeZone: trip.departure_timezone,
+          cargoWeightLb: String(trip.cargo_weight_lb),
+        },
+      }))
+      submitTrip({ ...variables, departure_local: departureLocal })
+    },
+    [plan, variables, submitTrip],
+  )
   const heatmap = useHeatmap(plan ? planTrip.variables : undefined, heatmapOn)
   // Show the recommended route until the user picks one (the fastest if nothing is recommended).
   const activeId = routes.some((route) => route.id === selectedId)
@@ -121,6 +148,8 @@ export default function App() {
             />
           )}
           <Sidebar.TripForm
+            key={formSeed.key}
+            initialValues={formSeed.values}
             id={TRIP_FORM_ID}
             hidden={Boolean(plan) && !editing}
             onSubmit={submitTrip}
@@ -138,6 +167,12 @@ export default function App() {
                 timeZone={timeZone}
                 destinationName={plan.trip.destination.label.split(',')[0]}
                 recommendation={plan.recommendation}
+              />
+              <Sidebar.DepartureAdvice
+                options={plan.departure_options}
+                suggestion={plan.departure_suggestion}
+                timeZone={timeZone}
+                onUseDeparture={planWithDeparture}
               />
               {activeRoute && (
                 <Sidebar.CheckpointTable

@@ -33,6 +33,8 @@ interface TripFormProps {
   id?: string
   /** Folded away (but kept, with its values) once a trip is planned. */
   hidden?: boolean
+  /** Starting values, e.g. the planned trip with a suggested departure time. */
+  initialValues?: TripFormValues
 }
 
 const DAY_MS = 24 * 3_600_000
@@ -60,8 +62,10 @@ export function TripForm({
   generalError,
   id,
   hidden = false,
+  initialValues,
 }: TripFormProps) {
   const [values, setValues] = useState<TripFormValues>(() => {
+    if (initialValues) return initialValues
     const timeZone = browserTimeZone()
     return {
       origin: null,
@@ -71,7 +75,8 @@ export function TripForm({
       cargoWeightLb: '',
     }
   })
-  const [departureEdited, setDepartureEdited] = useState(false)
+  // A given departure counts as chosen: it no longer follows the clock.
+  const [departureEdited, setDepartureEdited] = useState(Boolean(initialValues))
   const [clientErrors, setClientErrors] = useState<TripFormErrors>({})
   const [submitted, setSubmitted] = useState(false)
   // Fields edited since the last submit: the server's verdict on them is out of date.

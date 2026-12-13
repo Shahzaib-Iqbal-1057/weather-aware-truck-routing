@@ -340,3 +340,25 @@ def test_rate_limits_ignore_a_client_supplied_forwarded_for():
         for n in range(21)
     ]
     assert statuses[-1] == 429  # 20/min per client, however the header is spoofed
+
+
+def test_the_plan_lists_departure_options_around_the_planned_time():
+    body = post().json()
+
+    options = body["departure_options"]
+    offsets = [o["offset_h"] for o in options]
+    assert offsets == sorted(offsets) and 0 in offsets and offsets[-1] == 24
+    assert set(options[0]) == {"offset_h", "departure_utc", "route_id", "level"}
+    assert options[0]["level"] == "low"
+    assert body["departure_suggestion"] is None  # calm everywhere: nothing to improve
+
+
+def test_no_departure_options_without_weather(monkeypatch):
+    monkeypatch.setattr(
+        weather_service, "get_weather_provider", lambda: FakeWeather(error=ProviderError("down"))
+    )
+
+    body = post().json()
+
+    assert body["departure_options"] == []
+    assert body["departure_suggestion"] is None
