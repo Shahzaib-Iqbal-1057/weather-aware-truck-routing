@@ -155,11 +155,12 @@ def _serialize_suggestion(suggestion: DepartureSuggestion | None) -> dict | None
 
     def outcome(option: DepartureOption) -> dict:
         no_travel, severe, high = option.safety
+        # One decimal, like the route totals, so both are rounded to whole miles the same way.
         return {
             "route_id": _route_id(option.route_index),
-            "no_travel_mi": round(no_travel),
-            "severe_mi": round(severe),
-            "high_mi": round(high),
+            "no_travel_mi": round(no_travel, 1),
+            "severe_mi": round(severe, 1),
+            "high_mi": round(high, 1),
         }
 
     return {

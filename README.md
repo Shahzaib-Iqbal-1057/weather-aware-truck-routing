@@ -217,6 +217,10 @@ Each checkpoint is rated with this table, using sustained wind:
 - **What you see is what was judged.** Values are rounded once (half up) to the precision shown
   (wind 0.1 mph, rain and snow 0.01 in/hr), and that rounded value is what gets classified.
 - **No forecast means "Unknown", never "Low".**
+- **Plain words in the app.** The legend says what each level means for driving (Low: normal
+  driving, Moderate: drive with care, High: hazardous, slow down, Severe: dangerous for trucks,
+  No Travel: don't drive). Route cards say "Severe weather on 40 mi" or "No serious weather"
+  rather than counts and averages, where "serious" means High or worse.
 
 ### Recommending a route
 
@@ -240,7 +244,8 @@ time is door to door, including the required driver stops.
 4. The **fastest** of the routes still tied.
 
 The app shows the result as a "Recommended" badge, selects that route on the map, and gives a
-one-line reason, e.g. "Route B: fewer Severe miles than A (0 vs 40); 1 h slower than A."
+one-line reason in plain words, e.g. "Route B: avoids the 40 miles of Severe weather on A, and takes
+1 h longer."
 
 **How I arrived at it.** My first idea was a "practically equal" margin of 10 miles on every step.
 Testing on real trips showed two things. Most routes have no High or Severe miles at all, so those

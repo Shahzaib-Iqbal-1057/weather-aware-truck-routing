@@ -37,7 +37,7 @@ function renderList(onSelect = vi.fn(), notes: string[] = []) {
       destinationName="Denver"
       recommendation={{
         route_id: 'B',
-        reason: 'Route B: fewer Severe miles than A (0 vs 40); 28 min slower than A.',
+        reason: 'Route B: avoids the 40 miles of Severe weather on A, and takes 28 min longer.',
       }}
     />,
   )
@@ -141,12 +141,13 @@ describe('RouteList recommendation', () => {
     renderList()
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('Recommended: Route B')
-    expect(status).toHaveTextContent('fewer Severe miles than A (0 vs 40)')
+    expect(status).toHaveTextContent('avoids the 40 miles of Severe weather on A')
   })
 
-  it('shows each route’s risk totals', () => {
-    const [first] = renderList()
-    expect(first).toHaveTextContent('40 Severe mi · 10 High mi · avg risk 0.60')
+  it('describes each route’s serious weather in plain words', () => {
+    const [first, second] = renderList()
+    expect(first).toHaveTextContent('Severe weather on 40 mi · High-risk weather on 10 mi')
+    expect(second).toHaveTextContent('No serious weather')
   })
 
   it('says when nothing is recommended and still lists the routes', () => {
@@ -171,11 +172,14 @@ describe('RouteList recommendation', () => {
         recommendation={{
           route_id: null,
           reason:
-            'Every route crosses No Travel conditions, so none is recommended. Consider a later departure.',
+            'Every route runs into weather too dangerous to drive in, so none is recommended. Try a different departure time.',
         }}
       />,
     )
     expect(screen.getByRole('status')).toHaveTextContent('No route recommended')
-    expect(screen.getByRole('button')).toHaveTextContent('No Travel conditions on 20 mi')
+    expect(screen.getByRole('button')).toHaveTextContent(
+      'Too dangerous to drive on 20 mi (No Travel)',
+    )
+    expect(screen.getByRole('button')).not.toHaveTextContent('No serious weather')
   })
 })

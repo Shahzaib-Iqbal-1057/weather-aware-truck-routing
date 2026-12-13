@@ -97,10 +97,13 @@ export function RouteList({
                     {resting > 0 && ` + ${formatDuration(resting)} rest`} ·{' '}
                     {formatMiles(route.distance_mi)}
                   </span>
-                  <span className="route-card__risk">{riskSummary(route)}</span>
+                  {riskSummary(route) && (
+                    <span className="route-card__risk">{riskSummary(route)}</span>
+                  )}
                   {route.totals.no_travel_mi > 0 && (
                     <span className="route-card__no-travel">
-                      No Travel conditions on {Math.round(route.totals.no_travel_mi)} mi
+                      Too dangerous to drive on {Math.round(route.totals.no_travel_mi)} mi (No
+                      Travel)
                     </span>
                   )}
                   {restNote && <span className="route-card__note">{restNote}</span>}

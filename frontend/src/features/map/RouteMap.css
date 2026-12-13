@@ -82,6 +82,14 @@
   gap: 6px;
 }
 
+.risk-legend__label {
+  font-weight: 600;
+}
+
+.risk-legend__meaning {
+  color: var(--text-muted);
+}
+
 .risk-legend__swatch {
   width: 10px;
   height: 10px;
@@ -114,7 +122,8 @@
     padding: 4px 8px;
   }
 
-  .risk-legend__title {
+  .risk-legend__title,
+  .risk-legend__meaning {
     display: none;
   }
 

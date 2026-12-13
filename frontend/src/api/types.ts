@@ -148,7 +148,7 @@ export interface DepartureOption {
   level: RiskLevelKey
 }
 
-/** Weather on the route a departure would take: miles at each serious level. */
+/** Weather on the route a departure would take: miles at each serious level (one decimal). */
 export interface DepartureOutcome {
   route_id: RouteId | null
   no_travel_mi: number

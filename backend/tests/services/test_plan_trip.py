@@ -236,7 +236,7 @@ def test_the_plan_includes_totals_and_a_recommendation():
     assert [p.id for p in plan.routes] == ["A", "B", "C"]
     assert plan.routes[0].totals.severe_mi == 0
     assert plan.recommendation.route_index == 0  # calm weather: the fastest
-    assert "practically the same" in plan.recommendation.reason
+    assert "about the same on every route" in plan.recommendation.reason
 
 
 def test_stormy_weather_on_every_route_means_no_recommendation():

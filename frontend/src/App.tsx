@@ -137,7 +137,6 @@ export default function App() {
         <aside className="app__sidebar" aria-label="Trip planner">
           <header className="app__brand">
             <h1>Weather-Aware Truck Routing</h1>
-            <p>Truck routes compared by the weather along the way, for the hour you get there.</p>
           </header>
           {plan && (
             <Sidebar.TripSummary

@@ -46,8 +46,8 @@ def recommend(totals: list[RouteTotals], ids: list[str], spacing_mi: float) -> R
     if not remaining:
         return Recommendation(
             None,
-            "Every route crosses No Travel conditions, so none is recommended. "
-            "Consider a later departure.",
+            "Every route runs into weather too dangerous to drive in, so none is recommended. "
+            "Try a different departure time.",
         )
 
     def keep(step: str, is_best) -> None:
@@ -78,7 +78,7 @@ def recommend(totals: list[RouteTotals], ids: list[str], spacing_mi: float) -> R
 
 
 def _reason(winner: int, dropped: dict[int, str], totals: list[RouteTotals], ids: list[str]) -> str:
-    """Explain the pick against the most tempting alternative: the fastest route."""
+    """Explain the pick in plain words, against the most tempting alternative: the fastest route."""
     w, name = totals[winner], f"Route {ids[winner]}"
     note = f" No forecast for {w.unknown_mi:.0f} mi of it." if w.unknown_mi >= 1 else ""
     if len(totals) == 1:
@@ -88,33 +88,42 @@ def _reason(winner: int, dropped: dict[int, str], totals: list[RouteTotals], ids
     if fastest == winner:
         if all(step == "time" for step in dropped.values()):
             return (
-                f"{name}: weather risk is practically the same on every route, "
+                f"{name}: the weather is about the same on every route, "
                 f"and {ids[winner]} is the fastest.{note}"
             )
-        return f"{name}: the fastest route, and it has the least weather risk.{note}"
+        return f"{name}: the fastest route, and the one with the calmest weather.{note}"
 
     other, rival = totals[fastest], ids[fastest]
-    slower = f"{_duration(w.trip_s - other.trip_s)} slower than {rival}"
+    longer = _duration(w.trip_s - other.trip_s)
     step = dropped[fastest]
     if step == "no_travel":
-        why = f"avoids the No Travel conditions on {rival}"
-    elif step == "unknown":
-        why = f"{rival} has no forecast to compare"
-    elif step == "severe":
-        why = f"fewer Severe miles than {rival} ({w.severe_mi:.0f} vs {other.severe_mi:.0f})"
+        return (
+            f"{name}: {rival} runs into weather too dangerous to drive in; "
+            f"{ids[winner]} takes {longer} longer.{note}"
+        )
+    if step == "unknown":
+        return (
+            f"{name}: {rival} has no forecast to compare; "
+            f"{ids[winner]} takes {longer} longer.{note}"
+        )
+    if step == "severe":
+        why = _fewer_miles(w.severe_mi, other.severe_mi, "Severe weather", rival)
     elif step == "high":
-        why = (
-            f"as few Severe miles as {rival} and fewer High miles "
-            f"({w.high_mi:.0f} vs {other.high_mi:.0f})"
-        )
+        why = _fewer_miles(w.high_mi, other.high_mi, "High-risk weather", rival)
     elif step == "average":
-        why = (
-            f"less weather overall than {rival} "
-            f"(average risk {w.average_risk:.2f} vs {other.average_risk:.2f})"
-        )
+        why = f"slightly calmer weather overall than {rival}"
     else:  # "time": only reachable when travel times are exactly equal
-        why = f"same weather risk as {rival}"
-    return f"{name}: {why}; {slower}.{note}"
+        return f"{name}: the same weather and travel time as {rival}.{note}"
+    return f"{name}: {why}, and takes {longer} longer.{note}"
+
+
+def _fewer_miles(mine: float, theirs: float, what: str, rival: str) -> str:
+    """ "avoids the 40 miles of Severe weather on A" or "less Severe weather than A (10 vs 40
+    miles)"."""
+    if round(mine) == 0:
+        unit = "mile" if round(theirs) == 1 else "miles"
+        return f"avoids the {theirs:.0f} {unit} of {what} on {rival}"
+    return f"less {what} than {rival} ({mine:.0f} vs {theirs:.0f} miles)"
 
 
 def _duration(seconds: float) -> str:

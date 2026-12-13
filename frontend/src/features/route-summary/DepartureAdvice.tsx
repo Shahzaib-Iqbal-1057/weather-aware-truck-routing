@@ -56,8 +56,8 @@ export function DepartureAdvice({
       ) : (
         <p className="departure-advice__note">
           {planned && SERIOUS.has(planned.level)
-            ? 'No departure within a day of your plan avoids this weather better.'
-            : 'Your planned departure avoids High or worse weather.'}
+            ? 'No departure within a day of your plan has less serious weather.'
+            : 'No serious weather on your route at the planned time.'}
         </p>
       )}
 

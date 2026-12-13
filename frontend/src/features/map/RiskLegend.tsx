@@ -13,7 +13,10 @@ export function RiskLegend() {
               style={{ background: level.color }}
               aria-hidden="true"
             />
-            {level.label}
+            <span>
+              <strong className="risk-legend__label">{level.label}</strong>
+              <span className="risk-legend__meaning"> · {level.meaning}</span>
+            </span>
           </li>
         ))}
       </ul>

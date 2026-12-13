@@ -47,7 +47,7 @@ describe('DepartureAdvice', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /Route B then has no High or worse weather, instead of 40 mi Severe, 10 mi High on Route A/,
+        /Route B then has no serious weather, instead of 40 miles of Severe weather and 10 miles of High-risk weather on Route A/,
       ),
     ).toBeInTheDocument()
 
@@ -69,13 +69,15 @@ describe('DepartureAdvice', () => {
   it('says so when the planned departure is already clear', () => {
     renderAdvice(null, ['low', 'moderate', 'low'])
     expect(
-      screen.getByText('Your planned departure avoids High or worse weather.'),
+      screen.getByText('No serious weather on your route at the planned time.'),
     ).toBeInTheDocument()
   })
 
   it('says so when no departure nearby is safer', () => {
     renderAdvice(null, ['severe', 'severe', 'severe'])
-    expect(screen.getByText(/No departure within a day of your plan/)).toBeInTheDocument()
+    expect(
+      screen.getByText('No departure within a day of your plan has less serious weather.'),
+    ).toBeInTheDocument()
   })
 
   it('shows nothing without departure options (no weather)', () => {
@@ -87,9 +89,19 @@ describe('DepartureAdvice', () => {
 })
 
 describe('describeOutcome', () => {
-  it('lists the serious levels, worst first', () => {
+  it('rounds like the route cards, so both show the same miles', () => {
+    // The route card shows Math.round(7.5) = 8 for 7.46 sent as 7.5.
+    expect(describeOutcome({ route_id: 'A', no_travel_mi: 0, severe_mi: 0, high_mi: 7.5 })).toBe(
+      '8 miles of High-risk weather',
+    )
+  })
+
+  it('lists the serious weather in plain words, worst first', () => {
     expect(describeOutcome({ route_id: 'A', no_travel_mi: 5, severe_mi: 0, high_mi: 12 })).toBe(
-      '5 mi No Travel, 12 mi High',
+      '5 miles too dangerous to drive in and 12 miles of High-risk weather',
+    )
+    expect(describeOutcome({ route_id: 'A', no_travel_mi: 1, severe_mi: 2, high_mi: 3 })).toBe(
+      '1 mile too dangerous to drive in, 2 miles of Severe weather and 3 miles of High-risk weather',
     )
   })
 })
